@@ -20,15 +20,13 @@ START = "<!-- NRP-DEPLOYMENTS:START -->"
 END = "<!-- NRP-DEPLOYMENTS:END -->"
 EMPTY = "Todavía no se han incorporado entradas históricas verificadas a este repositorio. Las actualizaciones del juego se añadirán cuando se disponga de los anuncios oficiales correspondientes, con su fecha y alcance confirmados."
 HISTORY_URL = "https://github.com/Nasty-Roleplay/documentation/blob/main/CHANGELOG.md"
-TAGS = {
-    "incorporacion": "🟢 **[Incorporación]**",
-    "correccion": "🔴 **[Corrección]**",
-    "ajuste": "🟠 **[Ajuste]**",
-    "optimizacion": "🔵 **[Optimización]**",
-    "renovacion": "🟣 **[Renovación]**",
-    "integracion": "🟡 **[Integración]**",
-    "retirada": "⚪ **[Retirada]**",
-}
+SECTIONS = (
+    ("incorporacion", "🟢 **INCORPORACIONES**"),
+    ("correccion", "🔴 **CORRECCIONES**"),
+    ("ajuste", "🟡 **AJUSTES**"),
+    ("optimizacion", "🔵 **OPTIMIZACIONES**"),
+)
+TAGS = dict(SECTIONS)
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
 
@@ -84,9 +82,7 @@ def load_notes():
 def render_history(notes):
     blocks = []
     for n in notes:
-        lines = ["### " + n["fecha"] + " — " + n["titulo"], "", "Referencia: " + n["id"]]
-        lines += [""] + ["- " + line for line in change_lines(n)]
-        blocks.append("\n".join(lines))
+        blocks.append(format_note(n, github=True))
     return "\n\n---\n\n".join(blocks) or EMPTY
 
 def update_history(notes, dry):
@@ -131,43 +127,32 @@ def save_receipt(n, state, message_id=None):
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     commit([p], "Registrar anuncio Discord: " + n["id"] + " (" + state + ")")
 
-def change_lines(n):
-    return [TAGS[item["tipo"]] + " " + item["texto"] for item in n["cambios"]]
+def format_note(n, github=False):
+    date = dt.date.fromisoformat(n["fecha"]).strftime("%d.%m.%Y")
+    header = "### " if github else "# "
+    subtitle = "*Actualización | " + date + "*" if github else "-# Actualización | " + date
+    footer = "*NASTY ROLEPLAY · Equipo de Desarrollo*" if github else "-# NASTY ROLEPLAY · Equipo de Desarrollo"
+    blocks = [header + "NASTY ROLEPLAY — Registro de cambios\n\n" + subtitle]
+    separator = "  \n" if github else "\n"
+    for key, label in SECTIONS:
+        lines = ["› " + item["texto"] for item in n["cambios"] if item["tipo"] == key]
+        if lines:
+            blocks.append(separator.join([label] + lines))
+    blocks.append(footer)
+    return "\n\n\n".join(blocks)
 
 def units(s):
     return len(s.encode("utf-16-le")) // 2
 
 def payload(n):
-    chunks = []
-    current = ""
-    for line in change_lines(n):
-        candidate = current + "\n\n" + line if current else line
-        if units(candidate) > 4000:
-            chunks.append(current)
-            current = line
-        else:
-            current = candidate
-    if current:
-        chunks.append(current)
-    embeds = []
-    for i, body in enumerate(chunks):
-        embed = {
-            "title": ("REGISTRO DE ACTUALIZACIONES — " + n["titulo"]) if i == 0 else "Continuación",
-            "description": body,
-            "color": 0xD4AF37,
-        }
-        if i == 0:
-            embed["url"] = HISTORY_URL
-        if i == len(chunks) - 1:
-            embed["footer"] = {"text": "NASTY ROLEPLAY • " + n["fecha"] + " • " + n["id"]}
-        embeds.append(embed)
-    total = sum(units(e["title"]) + units(e["description"]) + units(e.get("footer", {}).get("text", "")) for e in embeds)
-    if not embeds or len(embeds) > 10 or total > 5900:
-        fail("Nota " + n["id"] + " demasiado extensa para un anuncio completo de Discord. Redactar más concisamente sin omitir cambios antes de publicar.")
+    body = format_note(n)
+    if units(body) > 2000:
+        fail("Nota " + n["id"] + " supera el límite de 2000 caracteres de Discord. Revisar la redacción sin omitir cambios antes de publicar.")
     return {
         "username": "NASTY ROLEPLAY | Actualizaciones",
         "allowed_mentions": {"parse": []},
-        "embeds": embeds
+        "flags": 4,
+        "content": body,
     }
 
 def post_discord(data, webhook, reference):
@@ -201,16 +186,20 @@ def webhook_url():
     return webhook
 
 def test_discord():
-    data = {
-        "username": "NASTY ROLEPLAY | Actualizaciones",
-        "allowed_mentions": {"parse": []},
-        "embeds": [{
-            "title": "PRUEBA TÉCNICA — No es una actualización",
-            "description": "Comprobación de conexión del sistema de anuncios.\n\n" + "\n\n".join(TAGS.values()) + "\n\nNo se ha desplegado ningún cambio de juego.",
-            "color": 0xD4AF37,
-            "footer": {"text": "NASTY ROLEPLAY • Prueba de integración"}
-        }]
+    n = {
+        "id": "prueba-tecnica",
+        "fecha": dt.datetime.now(dt.timezone.utc).date().isoformat(),
+        "titulo": "Prueba técnica",
+        "produccion_confirmada": True,
+        "cambios": [
+            {"tipo": "incorporacion", "texto": "Ejemplo de incorporación; no corresponde a un despliegue."},
+            {"tipo": "correccion", "texto": "Ejemplo de corrección."},
+            {"tipo": "ajuste", "texto": "Ejemplo de ajuste."},
+            {"tipo": "optimizacion", "texto": "Ejemplo de optimización."},
+        ],
     }
+    data = payload(n)
+    data["content"] = data["content"].replace("-# Actualización | ", "-# PRUEBA TÉCNICA (sin despliegue) | ", 1)
     post_discord(data, webhook_url(), "prueba técnica")
     print("Discord confirmó el mensaje de prueba. Historial intacto.")
 
