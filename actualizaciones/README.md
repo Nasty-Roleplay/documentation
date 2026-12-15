@@ -27,30 +27,29 @@ Ejemplo de estructura (datos ficticios, **no subir como actualización real**):
 }
 ```
 
-Cada cambio conserva su posición y lleva una etiqueta propia, tanto en GitHub como en Discord:
+Formato oficial de NASTY ROLEPLAY: mensaje de texto Markdown, sin embeds, con encabezado fijo, fecha DD.MM.AAAA, apartados separados y firma del equipo de desarrollo.
 
-| Valor JSON | Etiqueta |
+| Valor JSON | Apartado |
 | --- | --- |
-| incorporacion | 🟢 **[Incorporación]** |
-| correccion | 🔴 **[Corrección]** |
-| ajuste | 🟠 **[Ajuste]** |
-| optimizacion | 🔵 **[Optimización]** |
-| renovacion | 🟣 **[Renovación]** |
-| integracion | 🟡 **[Integración]** |
-| retirada | ⚪ **[Retirada]** |
+| incorporacion | 🟢 **INCORPORACIONES** |
+| correccion | 🔴 **CORRECCIONES** |
+| ajuste | 🟡 **AJUSTES** |
+| optimizacion | 🔵 **OPTIMIZACIONES** |
 
-No se agrupan los cambios en bloques por categoría. Cada línea debe ser breve, clara y en español. Se admiten hasta 50 cambios, con un máximo de 500 caracteres por línea; además, el mensaje completo debe respetar el límite de Discord. Si lo supera, el flujo rechaza la nota antes de publicar, sin truncarla ni omitir cambios. Las notas largas válidas se distribuyen en varios embeds de un único mensaje.
+Los apartados siempre aparecen en ese orden y los cambios de cada apartado conservan su orden original. Se omiten los apartados vacíos. Cada cambio comienza por `›` y se redacta de forma breve y clara en español. En Discord la fecha y firma utilizan el subtexto `-#`; en GitHub se emplea cursiva y saltos de línea de Markdown compatibles con el historial.
+
+El mensaje de texto de un webhook admite hasta 2000 caracteres. Si el anuncio completo supera ese límite, el flujo rechaza la nota antes de publicar para revisar su redacción; no corta ni elimina cambios automáticamente, ni cambia el diseño a embeds. Se conserva la protección contra menciones y las vistas previas de enlaces.
 
 Solo incluir cambios que los jugadores puedan conocer. No incluir IP privadas, secretos, credenciales, vulnerabilidades explotables, logs internos, identificadores de cuentas ni datos personales. La confirmación de producción debe provenir del responsable del despliegue o de una comprobación fiable del proceso de despliegue, no de la compilación.
 
-El flujo se activa con los cambios de notas JSON en main. Regenera la sección de despliegues de CHANGELOG.md, conserva la historia de documentación y envía a Discord un anuncio dorado con un enlace al historial. Las notas publicadas son acumulativas: no eliminar ni reutilizar sus archivos. Las correcciones editoriales de notas antiguas no deben tratarse como nuevos despliegues.
+El flujo se activa con los cambios de notas JSON en main. Regenera la sección de despliegues de CHANGELOG.md, conserva la historia de documentación y envía a Discord un mensaje de texto con el formato oficial. Las notas publicadas son acumulativas: no eliminar ni reutilizar sus archivos. Las correcciones editoriales de notas antiguas no deben tratarse como nuevos despliegues.
 
 ## Configuración de Discord
 
 1. Crear un webhook para el canal de actualizaciones en Discord: Ajustes del servidor > Integraciones > Webhooks.
 2. Guardar la URL exclusivamente como secreto de Actions del repositorio de documentación, con el nombre `DISCORD_UPDATES_WEBHOOK`. No incluirla en archivos, commits, mensajes ni capturas.
 3. En Actions, abrir **Publicar actualizaciones de NASTY ROLEPLAY** y ejecutar **Run workflow** con `solo_simulacion` activado y `prueba_discord` desactivado. Esta ejecución no envía mensajes ni modifica archivos.
-4. Después de verificar la simulación, ejecutar otra vez con `solo_simulacion` y `prueba_discord` activados. Envía un mensaje marcado explícitamente como PRUEBA TÉCNICA, sin modificar el historial ni registrar un despliegue. Usar solo cuando se desee verificar la entrega al canal configurado.
+4. Después de verificar la simulación, ejecutar otra vez con `solo_simulacion` y `prueba_discord` activados. Envía un mensaje con el formato oficial marcado explícitamente como PRUEBA TÉCNICA (sin despliegue), sin modificar el historial ni registrar un despliegue. Usar solo cuando se desee verificar la entrega al canal configurado.
 5. Para publicar notas pendientes de verdad, desactivar ambas casillas. Los pushes de nuevas notas se procesan automáticamente.
 
 El mensaje de prueba permite verificar la conexión. La primera nota real permitirá verificar también el ciclo completo de historial y recibo. Si falta el secreto, el historial puede actualizarse pero el anuncio no se enviará; configurar el secreto y ejecutar el flujo con `solo_simulacion` desactivado para publicar los pendientes.
