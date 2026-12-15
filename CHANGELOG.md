@@ -4,7 +4,11 @@ Registro de novedades comunicadas oficialmente a la comunidad de NASTY ROLEPLAY.
 
 ## Actualizaciones del servidor
 
+<!-- NRP-DEPLOYMENTS:START -->
+
 Todavía no se han incorporado entradas históricas verificadas a este repositorio. Las actualizaciones del juego se añadirán cuando se disponga de los anuncios oficiales correspondientes, con su fecha y alcance confirmados.
+
+<!-- NRP-DEPLOYMENTS:END -->
 
 ## Documentación y comunidad
 
