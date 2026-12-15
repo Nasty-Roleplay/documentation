@@ -27,6 +27,10 @@ SECTIONS = (
     ("optimizacion", "🔵 **OPTIMIZACIONES**"),
 )
 TAGS = dict(SECTIONS)
+BASE_VERSION = "1.0.9"
+EMBED_COLOR = 0xF5E6A3
+EMBED_TITLE = "NASTY ROLEPLAY — Registro de cambios"
+SIGNATURE = "NASTY ROLEPLAY · Equipo de Desarrollo"
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
 
@@ -47,6 +51,29 @@ def public_line(value, limit):
             and START not in value and END not in value
             and not re.search(r"https?://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/", value, re.I))
 
+def version_parts(version):
+    if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9]\d*)\.[0-9]\.[0-9]", version):
+        raise ValueError("Versión inválida")
+    return tuple(map(int, version.split(".")))
+
+def next_version(version):
+    major, minor, patch = version_parts(version)
+    total = major * 100 + minor * 10 + patch + 1
+    return f"{total // 100}.{(total // 10) % 10}.{total % 10}"
+
+def validate_sequence(notes):
+    ordered = sorted(notes, key=lambda n: version_parts(n["version"]))
+    previous = BASE_VERSION
+    previous_date = None
+    for n in ordered:
+        if n["version"] != next_version(previous):
+            fail("Secuencia inválida: se esperaba V" + next_version(previous) + ", recibida V" + n["version"])
+        if previous_date is not None and n["fecha"] < previous_date:
+            fail("Fecha de despliegue anterior a la versión precedente: " + n["id"])
+        previous = n["version"]
+        previous_date = n["fecha"]
+    return list(reversed(ordered))
+
 def load_notes():
     out = []
     for path in sorted(NOTES.glob("*.json")):
@@ -54,9 +81,10 @@ def load_notes():
             n = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(n, dict):
                 raise ValueError()
-            expected = {"id", "fecha", "titulo", "produccion_confirmada", "cambios"}
+            expected = {"id", "fecha", "titulo", "version", "produccion_confirmada", "cambios"}
             if set(n) != expected or n["id"] != path.stem or not ID.fullmatch(n["id"]):
                 raise ValueError()
+            version_parts(n["version"])
             if n["produccion_confirmada"] is not True:
                 raise ValueError()
             date = dt.date.fromisoformat(n["fecha"])
@@ -77,7 +105,7 @@ def load_notes():
         except (ValueError, KeyError, TypeError):
             fail("Nota inválida: " + path.name + ". No se publica ninguna nota.")
         out.append(n)
-    return sorted(out, key=lambda n: (n["fecha"], n["id"]), reverse=True)
+    return validate_sequence(out)
 
 def render_history(notes):
     blocks = []
@@ -127,32 +155,43 @@ def save_receipt(n, state, message_id=None):
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     commit([p], "Registrar anuncio Discord: " + n["id"] + " (" + state + ")")
 
-def format_note(n, github=False):
+def subtitle(n):
     date = dt.date.fromisoformat(n["fecha"]).strftime("%d.%m.%Y")
-    header = "### " if github else "# "
-    subtitle = "*Actualización | " + date + "*" if github else "-# Actualización | " + date
-    footer = "*NASTY ROLEPLAY · Equipo de Desarrollo*" if github else "-# NASTY ROLEPLAY · Equipo de Desarrollo"
-    blocks = [header + "NASTY ROLEPLAY — Registro de cambios\n\n" + subtitle]
+    return "Actualización | " + date + " | V" + n["version"]
+
+def category_blocks(n, github=False):
     separator = "  \n" if github else "\n"
+    blocks = []
     for key, label in SECTIONS:
         lines = ["› " + item["texto"] for item in n["cambios"] if item["tipo"] == key]
         if lines:
             blocks.append(separator.join([label] + lines))
-    blocks.append(footer)
-    return "\n\n\n".join(blocks)
+    return blocks
+
+def format_note(n, github=False):
+    if github:
+        return "\n\n\n".join(["### " + EMBED_TITLE + "\n\n*" + subtitle(n) + "*", *category_blocks(n, True), "*" + SIGNATURE + "*"])
+    return "\n\n\n".join([EMBED_TITLE + "\n\n" + subtitle(n), *category_blocks(n), SIGNATURE])
 
 def units(s):
     return len(s.encode("utf-16-le")) // 2
 
-def payload(n):
-    body = format_note(n)
-    if units(body) > 2000:
-        fail("Nota " + n["id"] + " supera el límite de 2000 caracteres de Discord. Revisar la redacción sin omitir cambios antes de publicar.")
+def payload(n, test=False):
+    sub = subtitle(n)
+    if test:
+        sub = sub.replace("Actualización | ", "PRUEBA TÉCNICA (sin despliegue) | ", 1) + " (versión de ejemplo)"
+    body = "\n\n\n".join(["*" + sub + "*", *category_blocks(n)])
+    if units(body) > 4096:
+        fail("Nota " + n["id"] + " supera el límite de descripción de Discord. Revisar la redacción sin omitir cambios antes de publicar.")
     return {
         "username": "NASTY ROLEPLAY | Actualizaciones",
         "allowed_mentions": {"parse": []},
-        "flags": 4,
-        "content": body,
+        "embeds": [{
+            "title": EMBED_TITLE,
+            "description": body,
+            "color": EMBED_COLOR,
+            "footer": {"text": SIGNATURE},
+        }],
     }
 
 def post_discord(data, webhook, reference):
@@ -190,6 +229,7 @@ def test_discord():
         "id": "prueba-tecnica",
         "fecha": dt.datetime.now(dt.timezone.utc).date().isoformat(),
         "titulo": "Prueba técnica",
+        "version": next_version(BASE_VERSION),
         "produccion_confirmada": True,
         "cambios": [
             {"tipo": "incorporacion", "texto": "Ejemplo de incorporación; no corresponde a un despliegue."},
@@ -198,8 +238,7 @@ def test_discord():
             {"tipo": "optimizacion", "texto": "Ejemplo de optimización."},
         ],
     }
-    data = payload(n)
-    data["content"] = data["content"].replace("-# Actualización | ", "-# PRUEBA TÉCNICA (sin despliegue) | ", 1)
+    data = payload(n, test=True)
     post_discord(data, webhook_url(), "prueba técnica")
     print("Discord confirmó el mensaje de prueba. Historial intacto.")
 
