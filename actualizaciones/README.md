@@ -20,12 +20,26 @@ Ejemplo de estructura (datos ficticios, **no subir como actualización real**):
   "fecha": "2026-12-15",
   "titulo": "Título público de la actualización",
   "produccion_confirmada": true,
-  "novedades": ["Descripción pública de una novedad verificada."],
-  "mejoras": [],
-  "correcciones": [],
-  "avisos": []
+  "cambios": [
+    {"tipo": "incorporacion", "texto": "Descripción pública de una novedad verificada."},
+    {"tipo": "correccion", "texto": "Descripción pública de una corrección verificada."}
+  ]
 }
 ```
+
+Cada cambio conserva su posición y lleva una etiqueta propia, tanto en GitHub como en Discord:
+
+| Valor JSON | Etiqueta |
+| --- | --- |
+| incorporacion | 🟢 **[Incorporación]** |
+| correccion | 🔴 **[Corrección]** |
+| ajuste | 🟠 **[Ajuste]** |
+| optimizacion | 🔵 **[Optimización]** |
+| renovacion | 🟣 **[Renovación]** |
+| integracion | 🟡 **[Integración]** |
+| retirada | ⚪ **[Retirada]** |
+
+No se agrupan los cambios en bloques por categoría. Cada línea debe ser breve, clara y en español. Se admiten hasta 50 cambios, con un máximo de 500 caracteres por línea; además, el mensaje completo debe respetar el límite de Discord. Si lo supera, el flujo rechaza la nota antes de publicar, sin truncarla ni omitir cambios. Las notas largas válidas se distribuyen en varios embeds de un único mensaje.
 
 Solo incluir cambios que los jugadores puedan conocer. No incluir IP privadas, secretos, credenciales, vulnerabilidades explotables, logs internos, identificadores de cuentas ni datos personales. La confirmación de producción debe provenir del responsable del despliegue o de una comprobación fiable del proceso de despliegue, no de la compilación.
 
@@ -35,9 +49,11 @@ El flujo se activa con los cambios de notas JSON en main. Regenera la sección d
 
 1. Crear un webhook para el canal de actualizaciones en Discord: Ajustes del servidor > Integraciones > Webhooks.
 2. Guardar la URL exclusivamente como secreto de Actions del repositorio de documentación, con el nombre `DISCORD_UPDATES_WEBHOOK`. No incluirla en archivos, commits, mensajes ni capturas.
-3. En Actions, abrir **Publicar actualizaciones de NASTY ROLEPLAY** y ejecutar **Run workflow** con `solo_simulacion` activado. Esta ejecución no envía mensajes ni modifica archivos.
+3. En Actions, abrir **Publicar actualizaciones de NASTY ROLEPLAY** y ejecutar **Run workflow** con `solo_simulacion` activado y `prueba_discord` desactivado. Esta ejecución no envía mensajes ni modifica archivos.
+4. Después de verificar la simulación, ejecutar otra vez con `solo_simulacion` y `prueba_discord` activados. Envía un mensaje marcado explícitamente como PRUEBA TÉCNICA, sin modificar el historial ni registrar un despliegue. Usar solo cuando se desee verificar la entrega al canal configurado.
+5. Para publicar notas pendientes de verdad, desactivar ambas casillas. Los pushes de nuevas notas se procesan automáticamente.
 
-La primera nota real permitirá verificar el envío de extremo a extremo. Si falta el secreto, el historial puede actualizarse pero el anuncio no se enviará; configurar el secreto y ejecutar el flujo con `solo_simulacion` desactivado para publicar los pendientes.
+El mensaje de prueba permite verificar la conexión. La primera nota real permitirá verificar también el ciclo completo de historial y recibo. Si falta el secreto, el historial puede actualizarse pero el anuncio no se enviará; configurar el secreto y ejecutar el flujo con `solo_simulacion` desactivado para publicar los pendientes.
 
 ## Evitar anuncios duplicados
 
@@ -49,6 +65,6 @@ En ese caso, revisar el canal. Si se recibió el mensaje, registrar el recibo co
 
 Actualmente el evento es la publicación de una nota de producción confirmada en este repositorio. Para automatizar desde el proceso de despliegue, añadir posteriormente un paso de publicación que se ejecute solo al finalizar correctamente el despliegue y sus comprobaciones posteriores. Debe crear la nota mediante una credencial de alcance limitado al repositorio de documentación; no se necesita compartir las credenciales de producción con este repositorio. Si se usa un token que no dispara el evento push de Actions, activar explícitamente el workflow mediante la API con los permisos adecuados.
 
-No se ha conectado este flujo a ningún proceso privado de despliegue; tampoco se ha probado aún el webhook con un anuncio real.
+No se ha conectado este flujo a ningún proceso privado de despliegue. La prueba de Discord es independiente y no requiere tocar producción.
 
 [Volver a documentación](../README.md)
