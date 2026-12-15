@@ -20,23 +20,37 @@ def note():
 class PublicadorTests(unittest.TestCase):
     def test_format_and_order(self):
         n = note()
+        n["cambios"].reverse()
         result = p.payload(n)
-        body = result["embeds"][0]["description"]
-        history = p.render_history([n])
+        body = result["content"]
+        expected = (
+            "# NASTY ROLEPLAY — Registro de cambios\n\n"
+            "-# Actualización | 01.01.2025\n\n\n"
+            "🟢 **INCORPORACIONES**\n› Ejemplo de incorporacion\n\n\n"
+            "🔴 **CORRECCIONES**\n› Ejemplo de correccion\n\n\n"
+            "🟡 **AJUSTES**\n› Ejemplo de ajuste\n\n\n"
+            "🔵 **OPTIMIZACIONES**\n› Ejemplo de optimizacion\n\n\n"
+            "-# NASTY ROLEPLAY · Equipo de Desarrollo"
+        )
+        self.assertEqual(body, expected)
         self.assertEqual(result["allowed_mentions"], {"parse": []})
-        self.assertEqual(result["embeds"][0]["color"], 0xD4AF37)
-        self.assertEqual(body.split("\n\n"), p.change_lines(n))
-        for line in p.change_lines(n):
-            self.assertIn("- " + line, history)
-        self.assertEqual(len(result["embeds"]), 1)
+        self.assertNotIn("embeds", result)
+        history = p.render_history([n])
+        self.assertEqual(history, expected.replace("# NASTY ROLEPLAY — Registro de cambios", "### NASTY ROLEPLAY — Registro de cambios", 1).replace("-# Actualización | 01.01.2025", "*Actualización | 01.01.2025*").replace("-# NASTY ROLEPLAY · Equipo de Desarrollo", "*NASTY ROLEPLAY · Equipo de Desarrollo*").replace("**\n›", "**  \n›"))
+
+    def test_empty_sections_omitted_and_order_preserved(self):
+        n = note()
+        n["cambios"] = [{"tipo": "ajuste", "texto": "Primero"}, {"tipo": "ajuste", "texto": "Segundo"}]
+        body = p.payload(n)["content"]
+        self.assertIn("🟡 **AJUSTES**\n› Primero\n› Segundo", body)
+        self.assertNotIn("INCORPORACIONES", body)
+        self.assertNotIn("CORRECCIONES", body)
 
     def test_large_note_no_truncation(self):
         n = note()
-        n["cambios"] = [{"tipo": "ajuste", "texto": str(i) + " " + "x" * 450} for i in range(10)]
-        payload = p.payload(n)
-        self.assertEqual(len(payload["embeds"]), 2)
-        self.assertEqual("\n\n".join(e["description"] for e in payload["embeds"]).split("\n\n"), p.change_lines(n))
-        n["cambios"] *= 3
+        n["cambios"] = [{"tipo": "ajuste", "texto": str(i) + " " + "x" * 450} for i in range(3)]
+        self.assertEqual(p.payload(n)["content"].count("x" * 450), 3)
+        n["cambios"] += [{"tipo": "ajuste", "texto": "extra " + "x" * 500}]
         with self.assertRaises(SystemExit):
             p.payload(n)
 
@@ -60,7 +74,7 @@ class PublicadorTests(unittest.TestCase):
             commit.assert_not_called()
             p.update_history([note()], False)
             self.assertIn("Historia anterior", p.HISTORY.read_text(encoding="utf-8"))
-            self.assertIn("🟢 **[Incorporación]**", p.HISTORY.read_text(encoding="utf-8"))
+            self.assertIn("🟢 **INCORPORACIONES**", p.HISTORY.read_text(encoding="utf-8"))
             p.update_history([note()], False)
             commit.assert_called_once()
 
@@ -80,7 +94,7 @@ class PublicadorTests(unittest.TestCase):
             with patch.object(p, "webhook_url", return_value="mock"):
                 p.test_discord()
             save.assert_not_called()
-            self.assertIn("PRUEBA TÉCNICA", post.call_args.args[0]["embeds"][0]["title"])
+            self.assertIn("PRUEBA TÉCNICA (sin despliegue)", post.call_args.args[0]["content"])
 
 if __name__ == "__main__":
     unittest.main()
