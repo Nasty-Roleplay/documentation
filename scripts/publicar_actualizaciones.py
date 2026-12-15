@@ -20,7 +20,16 @@ START = "<!-- NRP-DEPLOYMENTS:START -->"
 END = "<!-- NRP-DEPLOYMENTS:END -->"
 EMPTY = "Todavía no se han incorporado entradas históricas verificadas a este repositorio. Las actualizaciones del juego se añadirán cuando se disponga de los anuncios oficiales correspondientes, con su fecha y alcance confirmados."
 HISTORY_URL = "https://github.com/Nasty-Roleplay/documentation/blob/main/CHANGELOG.md"
-SECTIONS = (("novedades", "Novedades"), ("mejoras", "Mejoras"), ("correcciones", "Correcciones"), ("avisos", "Avisos"))
+TAGS = {
+    "incorporacion": "🟢 **[Incorporación]**",
+    "correccion": "🔴 **[Corrección]**",
+    "ajuste": "🟠 **[Ajuste]**",
+    "optimizacion": "🔵 **[Optimización]**",
+    "renovacion": "🟣 **[Renovación]**",
+    "integracion": "🟡 **[Integración]**",
+    "retirada": "⚪ **[Retirada]**",
+}
+
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
 
 def fail(message):
@@ -36,7 +45,8 @@ def commit(paths, message):
 
 def public_line(value, limit):
     return (isinstance(value, str) and 0 < len(value.strip()) <= limit
-            and value == value.strip() and "\n" not in value and "\r" not in value
+            and value == value.strip() and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+            and START not in value and END not in value
             and not re.search(r"https?://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/", value, re.I))
 
 def load_notes():
@@ -46,7 +56,7 @@ def load_notes():
             n = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(n, dict):
                 raise ValueError()
-            expected = {"id", "fecha", "titulo", "produccion_confirmada", *(key for key, _ in SECTIONS)}
+            expected = {"id", "fecha", "titulo", "produccion_confirmada", "cambios"}
             if set(n) != expected or n["id"] != path.stem or not ID.fullmatch(n["id"]):
                 raise ValueError()
             if n["produccion_confirmada"] is not True:
@@ -56,11 +66,16 @@ def load_notes():
                 raise ValueError()
             if not public_line(n["titulo"], 120):
                 raise ValueError()
-            for key, _ in SECTIONS:
-                if not isinstance(n[key], list) or len(n[key]) > 50 or not all(public_line(s, 500) for s in n[key]):
-                    raise ValueError()
-            if not any(n[key] for key, _ in SECTIONS[:3]):
+            if not isinstance(n["cambios"], list) or not 1 <= len(n["cambios"]) <= 50:
                 raise ValueError()
+            for item in n["cambios"]:
+                if (not isinstance(item, dict) or set(item) != {"tipo", "texto"}
+                        or item["tipo"] not in TAGS or not public_line(item["texto"], 500)):
+                    raise ValueError()
+            if len(set((item["tipo"], item["texto"]) for item in n["cambios"])) != len(n["cambios"]):
+                raise ValueError()
+            # Validar límites del mensaje antes de modificar el historial.
+            payload(n)
         except (ValueError, KeyError, TypeError):
             fail("Nota inválida: " + path.name + ". No se publica ninguna nota.")
         out.append(n)
@@ -70,9 +85,7 @@ def render_history(notes):
     blocks = []
     for n in notes:
         lines = ["### " + n["fecha"] + " — " + n["titulo"], "", "Referencia: " + n["id"]]
-        for key, label in SECTIONS:
-            if n[key]:
-                lines += ["", "**" + label + "**", ""] + ["- " + item for item in n[key]]
+        lines += [""] + ["- " + line for line in change_lines(n)]
         blocks.append("\n".join(lines))
     return "\n\n---\n\n".join(blocks) or EMPTY
 
@@ -118,35 +131,49 @@ def save_receipt(n, state, message_id=None):
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     commit([p], "Registrar anuncio Discord: " + n["id"] + " (" + state + ")")
 
+def change_lines(n):
+    return [TAGS[item["tipo"]] + " " + item["texto"] for item in n["cambios"]]
+
+def units(s):
+    return len(s.encode("utf-16-le")) // 2
+
 def payload(n):
-    sections = []
-    for key, label in SECTIONS:
-        if n[key]:
-            sections.append("**" + label + "**\n" + "\n".join("• " + item for item in n[key]))
-    body = "\n\n".join(sections)
-    # Discord limita la descripción del embed a 4096 caracteres.
-    if len(body.encode("utf-16-le")) // 2 > 3500:
-        body = body[:1600].rsplit("\n", 1)[0] + "\n\nConsulta todas las notas en el historial público."
+    chunks = []
+    current = ""
+    for line in change_lines(n):
+        candidate = current + "\n\n" + line if current else line
+        if units(candidate) > 4000:
+            chunks.append(current)
+            current = line
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    embeds = []
+    for i, body in enumerate(chunks):
+        embed = {
+            "title": ("REGISTRO DE ACTUALIZACIONES — " + n["titulo"]) if i == 0 else "Continuación",
+            "description": body,
+            "color": 0xD4AF37,
+        }
+        if i == 0:
+            embed["url"] = HISTORY_URL
+        if i == len(chunks) - 1:
+            embed["footer"] = {"text": "NASTY ROLEPLAY • " + n["fecha"] + " • " + n["id"]}
+        embeds.append(embed)
+    total = sum(units(e["title"]) + units(e["description"]) + units(e.get("footer", {}).get("text", "")) for e in embeds)
+    if not embeds or len(embeds) > 10 or total > 5900:
+        fail("Nota " + n["id"] + " demasiado extensa para un anuncio completo de Discord. Redactar más concisamente sin omitir cambios antes de publicar.")
     return {
         "username": "NASTY ROLEPLAY | Actualizaciones",
         "allowed_mentions": {"parse": []},
-        "embeds": [{
-            "title": "Nueva actualización — " + n["titulo"],
-            "description": body,
-            "url": HISTORY_URL,
-            "color": 0xD4AF37,
-            "footer": {"text": "NASTY ROLEPLAY • " + n["fecha"] + " • " + n["id"]},
-            "thumbnail": {"url": "https://github.com/Nasty-Roleplay.png?size=160"}
-        }]
+        "embeds": embeds
     }
 
-def send(n, webhook):
-    # Registrar el intento ANTES de contactar con Discord. Si el resultado
-    # es ambiguo, nunca reenviar automáticamente: comprobar el canal.
-    save_receipt(n, "enviando")
+def post_discord(data, webhook, reference):
     request = urllib.request.Request(
         webhook + "?wait=true",
-        data=json.dumps(payload(n), ensure_ascii=False).encode("utf-8"),
+        data=json.dumps(data, ensure_ascii=False).encode("utf-8"),
         headers={"Content-Type": "application/json", "User-Agent": "NastyRoleplayUpdates/1.0"},
         method="POST",
     )
@@ -157,14 +184,45 @@ def send(n, webhook):
         if not isinstance(mid, str) or not re.fullmatch(r"\d+", mid):
             raise ValueError()
     except Exception:
-        fail("Discord no confirmó la entrega de " + n["id"] + ". Revisar el canal y el recibo antes de reintentar.")
+        fail("Discord no confirmó la entrega de " + reference + ". Revisar el canal antes de reintentar.")
+    return mid
+
+def send(n, webhook):
+    # Registrar el intento antes del envío para evitar duplicados ambiguos.
+    save_receipt(n, "enviando")
+    mid = post_discord(payload(n), webhook, n["id"])
     save_receipt(n, "enviado", mid)
     print("Anuncio confirmado: " + n["id"])
 
+def webhook_url():
+    webhook = os.environ.get("DISCORD_UPDATES_WEBHOOK", "").strip()
+    if not re.fullmatch(r"https://discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[A-Za-z0-9._-]+", webhook):
+        fail("Falta configurar un webhook de Discord válido en el secreto DISCORD_UPDATES_WEBHOOK.")
+    return webhook
+
+def test_discord():
+    data = {
+        "username": "NASTY ROLEPLAY | Actualizaciones",
+        "allowed_mentions": {"parse": []},
+        "embeds": [{
+            "title": "PRUEBA TÉCNICA — No es una actualización",
+            "description": "Comprobación de conexión del sistema de anuncios.\n\n" + "\n\n".join(TAGS.values()) + "\n\nNo se ha desplegado ningún cambio de juego.",
+            "color": 0xD4AF37,
+            "footer": {"text": "NASTY ROLEPLAY • Prueba de integración"}
+        }]
+    }
+    post_discord(data, webhook_url(), "prueba técnica")
+    print("Discord confirmó el mensaje de prueba. Historial intacto.")
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--dry-run", action="store_true")
+    modes.add_argument("--test-discord", action="store_true")
     args = parser.parse_args()
+    if args.test_discord:
+        test_discord()
+        return
     notes = load_notes()
     update_history(notes, args.dry_run)
     pending = []
@@ -182,9 +240,7 @@ def main():
             payload(n)
             print("Simulación de anuncio: " + n["id"])
         return
-    webhook = os.environ.get("DISCORD_UPDATES_WEBHOOK", "").strip()
-    if not re.fullmatch(r"https://discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[A-Za-z0-9._-]+", webhook):
-        fail("Falta configurar un webhook de Discord válido en el secreto DISCORD_UPDATES_WEBHOOK. Historial conservado; no se enviaron anuncios.")
+    webhook = webhook_url()
     for n in pending:
         send(n, webhook)
 
