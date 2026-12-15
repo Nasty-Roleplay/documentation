@@ -11,6 +11,10 @@ on:
         description: 'Simular sin publicar ni enviar a Discord'
         type: boolean
         default: true
+      prueba_discord:
+        description: 'Enviar un mensaje de PRUEBA, sin registrar un despliegue'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,10 +33,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+      - name: Ejecutar pruebas del publicador
+        run: python3 -m unittest discover -s tests -p 'test_publicador.py' -v
       - name: Validar notas y simular publicación
         run: python3 scripts/publicar_actualizaciones.py --dry-run
+      - name: Probar conexión con Discord sin tocar historial
+        if: github.event_name == 'workflow_dispatch' && inputs.prueba_discord == true
+        env:
+          DISCORD_UPDATES_WEBHOOK: ${{ secrets.DISCORD_UPDATES_WEBHOOK }}
+        run: python3 scripts/publicar_actualizaciones.py --test-discord
       - name: Publicar historial y anunciar en Discord
-        if: github.event_name == 'push' || inputs.solo_simulacion == false
+        if: github.event_name == 'push' || (inputs.solo_simulacion == false && inputs.prueba_discord == false)
         env:
           DISCORD_UPDATES_WEBHOOK: ${{ secrets.DISCORD_UPDATES_WEBHOOK }}
         run: |
