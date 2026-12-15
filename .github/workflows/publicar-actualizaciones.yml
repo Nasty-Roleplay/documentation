@@ -1,0 +1,41 @@
+name: Publicar actualizaciones de NASTY ROLEPLAY
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'actualizaciones/*.json'
+  workflow_dispatch:
+    inputs:
+      solo_simulacion:
+        description: 'Simular sin publicar ni enviar a Discord'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nasty-publicar-actualizaciones
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Obtener documentación pública
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Validar notas y simular publicación
+        run: python3 scripts/publicar_actualizaciones.py --dry-run
+      - name: Publicar historial y anunciar en Discord
+        if: github.event_name == 'push' || inputs.solo_simulacion == false
+        env:
+          DISCORD_UPDATES_WEBHOOK: ${{ secrets.DISCORD_UPDATES_WEBHOOK }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/publicar_actualizaciones.py
