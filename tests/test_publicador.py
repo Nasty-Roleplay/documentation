@@ -12,7 +12,7 @@ spec.loader.exec_module(p)
 
 def note():
     return {
-        "id": "test-local", "fecha": "2025-01-01", "titulo": "Prueba ficticia",
+        "id": "test-local", "fecha": "2026-12-15", "titulo": "Prueba ficticia", "version": "1.1.0",
         "produccion_confirmada": True,
         "cambios": [{"tipo": k, "texto": "Ejemplo de " + k} for k in p.TAGS],
     }
@@ -22,37 +22,53 @@ class PublicadorTests(unittest.TestCase):
         n = note()
         n["cambios"].reverse()
         result = p.payload(n)
-        body = result["content"]
+        embed = result["embeds"][0]
         expected = (
-            "# NASTY ROLEPLAY — Registro de cambios\n\n"
-            "-# Actualización | 01.01.2025\n\n\n"
+            "*Actualización | 15.12.2026 | V1.1.0*\n\n\n"
             "🟢 **INCORPORACIONES**\n› Ejemplo de incorporacion\n\n\n"
             "🔴 **CORRECCIONES**\n› Ejemplo de correccion\n\n\n"
             "🟡 **AJUSTES**\n› Ejemplo de ajuste\n\n\n"
-            "🔵 **OPTIMIZACIONES**\n› Ejemplo de optimizacion\n\n\n"
-            "-# NASTY ROLEPLAY · Equipo de Desarrollo"
+            "🔵 **OPTIMIZACIONES**\n› Ejemplo de optimizacion"
         )
-        self.assertEqual(body, expected)
+        self.assertEqual(embed["description"], expected)
+        self.assertEqual(embed["title"], "NASTY ROLEPLAY — Registro de cambios")
+        self.assertEqual(embed["color"], 0xF5E6A3)
+        self.assertEqual(embed["footer"]["text"], "NASTY ROLEPLAY · Equipo de Desarrollo")
         self.assertEqual(result["allowed_mentions"], {"parse": []})
-        self.assertNotIn("embeds", result)
+        self.assertNotIn("content", result)
         history = p.render_history([n])
-        self.assertEqual(history, expected.replace("# NASTY ROLEPLAY — Registro de cambios", "### NASTY ROLEPLAY — Registro de cambios", 1).replace("-# Actualización | 01.01.2025", "*Actualización | 01.01.2025*").replace("-# NASTY ROLEPLAY · Equipo de Desarrollo", "*NASTY ROLEPLAY · Equipo de Desarrollo*").replace("**\n›", "**  \n›"))
+        self.assertEqual(history, "### " + embed["title"] + "\n\n" + expected.replace("**\n›", "**  \n›") + "\n\n\n*" + embed["footer"]["text"] + "*")
 
     def test_empty_sections_omitted_and_order_preserved(self):
         n = note()
         n["cambios"] = [{"tipo": "ajuste", "texto": "Primero"}, {"tipo": "ajuste", "texto": "Segundo"}]
-        body = p.payload(n)["content"]
+        body = p.payload(n)["embeds"][0]["description"]
         self.assertIn("🟡 **AJUSTES**\n› Primero\n› Segundo", body)
         self.assertNotIn("INCORPORACIONES", body)
         self.assertNotIn("CORRECCIONES", body)
 
     def test_large_note_no_truncation(self):
         n = note()
-        n["cambios"] = [{"tipo": "ajuste", "texto": str(i) + " " + "x" * 450} for i in range(3)]
-        self.assertEqual(p.payload(n)["content"].count("x" * 450), 3)
-        n["cambios"] += [{"tipo": "ajuste", "texto": "extra " + "x" * 500}]
+        n["cambios"] = [{"tipo": "ajuste", "texto": str(i) + " " + "x" * 450} for i in range(8)]
+        self.assertEqual(p.payload(n)["embeds"][0]["description"].count("x" * 450), 8)
+        n["cambios"] += [{"tipo": "ajuste", "texto": "extra " + "x" * 490}]
         with self.assertRaises(SystemExit):
             p.payload(n)
+
+    def test_decimal_version_sequence(self):
+        self.assertEqual(p.next_version("1.0.9"), "1.1.0")
+        self.assertEqual(p.next_version("1.1.0"), "1.1.1")
+        self.assertEqual(p.next_version("1.1.9"), "1.2.0")
+        self.assertEqual(p.next_version("1.9.9"), "2.0.0")
+        first = note()
+        second = dict(first, id="test-second", version="1.1.1")
+        self.assertEqual(p.validate_sequence([second, first]), [second, first])
+        for bad in [dict(second, version="1.1.0"), dict(second, version="1.1.2"), dict(second, fecha="2026-12-14")]:
+            with self.assertRaises(SystemExit):
+                p.validate_sequence([first, bad])
+        for invalid in ["V1.1.0", "1.0.10", "01.1.0", "1.1", None]:
+            with self.assertRaises(ValueError):
+                p.next_version(invalid)
 
     def test_validate_confirmed_only(self):
         with tempfile.TemporaryDirectory() as t, patch.object(p, "NOTES", Path(t)):
@@ -60,7 +76,7 @@ class PublicadorTests(unittest.TestCase):
             path = Path(t) / "test-local.json"
             path.write_text(json.dumps(n), encoding="utf-8")
             self.assertEqual(p.load_notes(), [n])
-            for bad in [{"produccion_confirmada": False}, {"cambios": [{"tipo": "otro", "texto": "texto"}]}, {"cambios": []}, {"id": "diferente"}]:
+            for bad in [{"produccion_confirmada": False}, {"version": "1.0.9"}, {"version": "1.1.2"}, {"cambios": [{"tipo": "otro", "texto": "texto"}]}, {"cambios": []}, {"id": "diferente"}]:
                 path.write_text(json.dumps(dict(n, **bad)), encoding="utf-8")
                 with self.assertRaises(SystemExit):
                     p.load_notes()
@@ -94,7 +110,7 @@ class PublicadorTests(unittest.TestCase):
             with patch.object(p, "webhook_url", return_value="mock"):
                 p.test_discord()
             save.assert_not_called()
-            self.assertIn("PRUEBA TÉCNICA (sin despliegue)", post.call_args.args[0]["content"])
+            self.assertIn("PRUEBA TÉCNICA (sin despliegue)", post.call_args.args[0]["embeds"][0]["description"])
 
 if __name__ == "__main__":
     unittest.main()
