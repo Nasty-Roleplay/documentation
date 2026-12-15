@@ -1,0 +1,54 @@
+# Publicación de actualizaciones
+
+Este procedimiento vincula el [historial público](../CHANGELOG.md) y el canal de actualizaciones de Discord. No despliega ni accede a producción, a la GM privada o a la base de datos.
+
+## Cuándo publicar
+
+Solo después de confirmar un despliegue en producción con cambios reales y de revisar las notas destinadas a los jugadores. Los commits, compilaciones, pruebas de laboratorio y merges no son despliegues.
+
+La fecha es la del despliegue real. Usa un identificador único por despliegue y nunca lo reutilices. Si un despliegue falla, se revierte antes de validarse o no incluye novedades publicables, no crees una nota. Si se revierte después de anunciarlo, registra un nuevo aviso con una referencia distinta.
+
+## Formato de la nota
+
+Crear `actualizaciones/<id>.json` en la rama `main` del repositorio de documentación. El nombre del archivo debe coincidir con el campo `id`.
+
+Ejemplo de estructura (datos ficticios, **no subir como actualización real**):
+
+```json
+{
+  "id": "despliegue-ejemplo",
+  "fecha": "2026-12-15",
+  "titulo": "Título público de la actualización",
+  "produccion_confirmada": true,
+  "novedades": ["Descripción pública de una novedad verificada."],
+  "mejoras": [],
+  "correcciones": [],
+  "avisos": []
+}
+```
+
+Solo incluir cambios que los jugadores puedan conocer. No incluir IP privadas, secretos, credenciales, vulnerabilidades explotables, logs internos, identificadores de cuentas ni datos personales. La confirmación de producción debe provenir del responsable del despliegue o de una comprobación fiable del proceso de despliegue, no de la compilación.
+
+El flujo se activa con los cambios de notas JSON en main. Regenera la sección de despliegues de CHANGELOG.md, conserva la historia de documentación y envía a Discord un anuncio dorado con un enlace al historial. Las notas publicadas son acumulativas: no eliminar ni reutilizar sus archivos. Las correcciones editoriales de notas antiguas no deben tratarse como nuevos despliegues.
+
+## Configuración de Discord
+
+1. Crear un webhook para el canal de actualizaciones en Discord: Ajustes del servidor > Integraciones > Webhooks.
+2. Guardar la URL exclusivamente como secreto de Actions del repositorio de documentación, con el nombre `DISCORD_UPDATES_WEBHOOK`. No incluirla en archivos, commits, mensajes ni capturas.
+3. En Actions, abrir **Publicar actualizaciones de NASTY ROLEPLAY** y ejecutar **Run workflow** con `solo_simulacion` activado. Esta ejecución no envía mensajes ni modifica archivos.
+
+La primera nota real permitirá verificar el envío de extremo a extremo. Si falta el secreto, el historial puede actualizarse pero el anuncio no se enviará; configurar el secreto y ejecutar el flujo con `solo_simulacion` desactivado para publicar los pendientes.
+
+## Evitar anuncios duplicados
+
+El publicador registra un recibo por identificador en `actualizaciones/.discord/`. Los recibos enviados incluyen el identificador de mensaje devuelto por Discord. Un recibo en estado enviando significa que la entrega no está conciliada: no se reenvía automáticamente.
+
+En ese caso, revisar el canal. Si se recibió el mensaje, registrar el recibo como enviado con el ID real del mensaje; si se confirma que no se recibió, eliminar únicamente ese recibo pendiente y ejecutar el flujo manualmente sin simulación. Nunca borrar recibos enviados ni reintentar a ciegas.
+
+## Integración futura con despliegues
+
+Actualmente el evento es la publicación de una nota de producción confirmada en este repositorio. Para automatizar desde el proceso de despliegue, añadir posteriormente un paso de publicación que se ejecute solo al finalizar correctamente el despliegue y sus comprobaciones posteriores. Debe crear la nota mediante una credencial de alcance limitado al repositorio de documentación; no se necesita compartir las credenciales de producción con este repositorio. Si se usa un token que no dispara el evento push de Actions, activar explícitamente el workflow mediante la API con los permisos adecuados.
+
+No se ha conectado este flujo a ningún proceso privado de despliegue; tampoco se ha probado aún el webhook con un anuncio real.
+
+[Volver a documentación](../README.md)
